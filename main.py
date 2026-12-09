@@ -6,47 +6,59 @@ import os
 from pathlib import Path
 
 MAX_CHARS = 140
+MIN_CHARS = 1
+DEFAULT_OUTPUT_DIR = "/output"
+OUTPUT_FILENAME = "entry.txt"
+
 EXCUSE = (
-    "Sorry I'm late, my Uber driver started crying about his divorce "
-    "at the curb, and I couldn't be the second person to walk out on him."
+    "I'm late because I followed a guy out of traffic thinking he knew "
+    "a shortcut, right into his own driveway."
 )
 
 
 def validate_excuse(text: str) -> str:
-    """Verify the excuse satisfies every competition gate constraint."""
+    """Ensure the excuse meets all gate and formatting requirements."""
     if not text or not text.strip():
         raise ValueError("Excuse must not be empty or whitespace-only.")
-    if "\n" in text or "\r" in text:
-        raise ValueError("Excuse must be a single line without line breaks.")
-    if len(text) > MAX_CHARS:
-        raise ValueError(f"Excuse exceeds {MAX_CHARS} characters ({len(text)}).")
+    if text != text.strip():
+        raise ValueError("Excuse must not have leading or trailing whitespace.")
+    if any(not ch.isprintable() for ch in text):
+        raise ValueError("Excuse must contain only printable single-line characters.")
+    char_count = len(text)
+    if char_count < MIN_CHARS or char_count > MAX_CHARS:
+        raise ValueError(
+            f"Excuse must be between {MIN_CHARS} and {MAX_CHARS} characters (got {char_count})."
+        )
     return text
 
 
-def resolve_output_path() -> Path:
-    """Return the target path for entry.txt."""
-    output_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", "/output"))
-    return output_dir / "entry.txt"
+def get_output_path() -> Path:
+    """Resolve the destination path for the competition artifact."""
+    base_dir = Path(os.environ.get("MAKEFUN_OUTPUT_DIR", DEFAULT_OUTPUT_DIR))
+    return base_dir / OUTPUT_FILENAME
 
 
-def write_entry(target: Path, text: str) -> None:
-    """Write the validated UTF-8 excuse with world-readable permissions."""
+def write_artifact(destination: Path, content: str) -> None:
+    """Write UTF-8 text to destination with world-readable permissions."""
     os.umask(0o022)
-    created_parent = not target.parent.exists()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    if created_parent:
+    parent_missing = not destination.parent.exists()
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if parent_missing:
         try:
-            os.chmod(target.parent, 0o755)
-        except PermissionError:
+            os.chmod(destination.parent, 0o755)
+        except OSError:
             pass
-    target.write_bytes(text.encode("utf-8"))
-    os.chmod(target, 0o644)
+    payload = content.encode("utf-8")
+    destination.write_bytes(payload)
+    os.chmod(destination, 0o644)
+    if destination.read_bytes() != payload:
+        raise IOError(f"Written payload mismatch at {destination}.")
 
 
 def main() -> None:
     excuse = validate_excuse(EXCUSE)
-    target = resolve_output_path()
-    write_entry(target, excuse)
+    destination = get_output_path()
+    write_artifact(destination, excuse)
 
 
 if __name__ == "__main__":
